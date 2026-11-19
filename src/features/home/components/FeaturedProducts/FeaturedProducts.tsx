@@ -12,6 +12,7 @@ import { AnimateOnScroll } from "@/components/ui/AnimateOnScroll";
 import { FeaturedProductCard } from "./FeaturedProductCard";
 import { CategoryCard } from "@/components/ui/CategoryCard/CategoryCard";
 import { Button } from "@/components/ui/Button";
+import { env } from "@/config/env";
 import { ArrowRight } from "lucide-react";
 import { Carousel, CarouselContent, CarouselItem, Autoplay, type CarouselApi } from "@/components/ui/Carousel/Carousel";
 import { CarouselControls } from "@/components/ui/Carousel/CarouselControls";
@@ -166,7 +167,7 @@ export function FeaturedProducts({
             className="mt-8 md:mt-16 mx-auto text-primary-white w-full sm:w-fit ml-4"
             icon={<ArrowRight className="w-5 h-5 text-primary-white" />}
             iconPosition="right"
-            href="/docs/CatalogoTerbolInspira.pdf"
+            href={env.CATALOGO_FILE_NAME}
             scroll={false}
 			      target="_blank"
           >

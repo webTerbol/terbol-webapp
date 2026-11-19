@@ -137,6 +137,18 @@ export const ASESOR_URL: string =
   process.env.NEXT_PUBLIC_ASESOR_URL?.trim().replace(/\/$/, "") ||
   "https://www.terbolinspira.com/VentaPorCatalogo/PRD";
 
+/**
+ * Ruta del PDF del catálogo, servido desde /public/docs.
+ *
+ * Se usa en el botón "Ver Catálogo" del Home (FeaturedProducts). Debe llevar
+ * el prefijo NEXT_PUBLIC_ porque el consumidor es un componente "use client".
+ * El archivo vive en `public/docs/`; cambiar la ruta exige rebuild.
+ * Ej: /docs/CatalogoTerbolInspira.pdf
+ */
+export const CATALOGO_FILE_NAME: string =
+  process.env.NEXT_PUBLIC_CATALOGO_FILE_NAME?.trim() ||
+  "/docs/CatalogoTerbolInspira.pdf";
+
 // ─── Aggregated env object (uso conveniente al importar) ─────────────────────
 
 /**
@@ -154,6 +166,7 @@ export const env = {
   PRODUCTS_API_KEY_HEADER,
   STORAGE_URL,
   ASESOR_URL,
+  CATALOGO_FILE_NAME,
 } as const;
 
 // ─── Server-only configuration ───────────────────────────────────────────────
