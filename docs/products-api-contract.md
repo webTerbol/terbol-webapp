@@ -40,14 +40,46 @@ Query params enviados por el frontend:
 | `product_type_ids[]` | string[] | IDs de tipo de producto del CMS. |
 | `consumption_type_ids[]` | string[] | IDs de tipo de consumo del CMS. |
 | `focus_ids[]` | string[] | IDs de enfoque del CMS. |
-| `name` | string | Busqueda libre por nombre. Solo se envia si tiene valor. |
+
+> El frontend **no** envia ningun parametro de busqueda (`name`, `search`,
+> `pclave`, ...) al CMS. La busqueda libre se resuelve en la app; ver
+> [Busqueda libre](#busqueda-libre-name--pclave).
 
 Ejemplo:
 
 ```http
-GET /products?page=1&per_page=9&product_type_ids[]=2&consumption_type_ids[]=1&focus_ids[]=3&name=omega
+GET /products?page=1&per_page=9&product_type_ids[]=2&consumption_type_ids[]=1&focus_ids[]=3
 Accept: application/json
 ```
+
+## Busqueda libre (`name` + `pclave`)
+
+El buscador del sitio (`/api/products?search=…`) debe coincidir por **nombre o
+palabras clave** (`pclave`). El CMS, en cambio, solo filtra por `name`, ignora
+cualquier otro parametro de busqueda (`search`, `pclave`, `q`, ...) y pagina con
+tamanho fijo (ignora `per_page`). Por eso el filtrado lo resuelve la app:
+
+1. Con termino de busqueda, Next baja las paginas del catalogo (pagina 1 y luego
+   el resto en paralelo) **sin** parametro de busqueda, respetando los filtros de
+   la URL (`product_type_ids[]`, `consumption_type_ids[]`, `focus_ids[]`).
+2. Normaliza los items, descarta repetidos por `id` y filtra en memoria por
+   `name` o `pclave` (subcadena, sin distinguir mayusculas).
+3. Pagina localmente con el `page`/`limit` pedido y devuelve `meta.total` y
+   `meta.totalPages` recalculados sobre las coincidencias.
+
+Detalle:
+
+- `MAX_SEARCH_PAGES = 10` (hoy 10 x 9 = 90 productos). Si el catalogo tiene mas
+  paginas, la app registra `products_search_truncated` en el log y no escanea
+  mas alla del tope.
+- Las URLs que baja el buscador no incluyen el termino, asi que el Next Data
+  Cache las comparte entre busquedas con los mismos filtros: repetir una
+  busqueda no vuelve a golpear al CMS.
+- Sin `search` el flujo es el de siempre: un solo request al CMS.
+
+**Recomendacion al CMS:** exponer un parametro nativo (ej. `search`) que filtre
+`name OR pclave` y respete `per_page`. Cuando eso exista, la app puede volver a
+delegar el filtrado y eliminar el barrido local.
 
 Respuesta preferida:
 
@@ -57,6 +89,7 @@ Respuesta preferida:
     {
       "id": "1",
       "name": "Terbol Colageno",
+      "pclave": "colageno hidrolizado, piel, articulaciones, bienestar",
       "price": 120,
       "description": "Descripcion completa del producto.",
       "featured_image": "products/catalog/featured/image1.webp",
@@ -155,7 +188,8 @@ El contrato preferido usa camelCase, pero el normalizador actual acepta aliases 
 | Campo interno | Aliases aceptados |
 | --- | --- |
 | `id` | `id`, `productId`, `product_id`, `slug` |
-| `name` | `name`, `title`, `productName`, `product_name` |
+| `name` | `name`, `title`, `productName`, `product_name`, `NombreMaterial` |
+| `pclave` | `pclave` (palabras clave; opcional, se usa para la busqueda libre) |
 | `shortDescription` | `shortDescription`, `short_description`, `summary`, `excerpt` |
 | `description` | `description`, `body`, `content` |
 | `category` | `category`, `categoryName`, `category_name`, `category.name`, `category.title` |

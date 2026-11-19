@@ -1,7 +1,7 @@
 import { CMS_REVALIDATE_SECONDS } from "@/config/cache";
 import { env } from "@/config/env";
 import { resolveImageAsset } from "@/lib/image-assets";
-import { logError } from "@/lib/logger";
+import { logError, logInfo } from "@/lib/logger";
 import {
   isRecord,
   readBoolean,
@@ -38,6 +38,14 @@ const PRODUCTS_TAG = "products";
 const PRODUCTS_ENDPOINT = "/products";
 /** Timeout para fetches al CMS externo (ms). Evita esperas indefinidas en cold starts. */
 const CMS_FETCH_TIMEOUT_MS = 8_000;
+/**
+ * Páginas máximas que se bajan del CMS por cada búsqueda (10 × 9 = 90 productos).
+ *
+ * El CMS pagina con tamaño fijo (ignora `per_page`), así que cubrir `pclave`
+ * exige recorrer el catálogo. El tope evita que un catálogo grande dispare
+ * cientos de requests por tecla; si se supera queda registro en el log.
+ */
+const MAX_SEARCH_PAGES = 10;
 
 interface ProductDetailPageData {
   product: Product;
@@ -298,6 +306,7 @@ function normalizeProduct(
     ]),
     benefits: readStringArray(rawProduct, ["benefits"]),
     tags: readStringArray(rawProduct, ["tags"]),
+    pclave: readString(rawProduct, ["pclave"]),
     featuredCoverImage:
       resolveImageAsset(
         readString(rawProduct, [
@@ -483,7 +492,7 @@ function extractRelatedProducts(payload: unknown): Product[] {
 }
 
 function filterMockProducts(query: ProductsQuery) {
-  const search = query.search.toLowerCase();
+  const search = query.search.trim().toLowerCase();
   const selectedCategories = [
     ...query.categories,
     ...getOptionNamesById(query.productTypeIds, FALLBACK_PRODUCT_TYPES),
@@ -493,6 +502,7 @@ function filterMockProducts(query: ProductsQuery) {
     const matchesSearch =
       !search ||
       product.name.toLowerCase().includes(search) ||
+      (product.pclave ?? "").toLowerCase().includes(search) ||
       product.shortDescription.toLowerCase().includes(search);
     const matchesCategory =
       selectedCategories.length === 0 ||
@@ -570,7 +580,9 @@ function createProductsUrl(query: ProductsQuery) {
 
   url.searchParams.set("page", String(query.page));
   url.searchParams.set("per_page", String(query.limit));
-  if (query.search) url.searchParams.set("name", query.search);
+  // OJO: acá NO se manda el término de búsqueda (`name=`). El CMS solo sabe
+  // filtrar por nombre y perdería las coincidencias por `pclave`; el filtrado
+  // por nombre + palabras clave lo resuelve la app (ver getExternalProducts).
   productTypeIds.forEach((id) => url.searchParams.append("product_type_ids[]", id));
   query.consumptionTypeIds.forEach((id) => url.searchParams.append("consumption_type_ids[]", id));
   query.focusIds.forEach((id) => url.searchParams.append("focus_ids[]", id));
@@ -722,9 +734,32 @@ export async function getProductFilters(): Promise<ProductsFiltersResponse> {
   }
 }
 
-async function getExternalProducts(
-  query: ProductsQuery,
-): Promise<ProductsListResponse> {
+/**
+ * Coincidencia de búsqueda local sobre `name` o `pclave`.
+ *
+ * El CMS solo sabe filtrar por `name` (ignora cualquier otro parámetro de
+ * búsqueda), así que el término viaja hasta acá y la decisión de qué entra se
+ * toma en la capa de la app: nombre **o** palabras clave, sin distinción de
+ * mayúsculas y por subcadena.
+ */
+function matchesSearch(product: Product, search: string) {
+  const needle = search.toLowerCase();
+
+  return (
+    product.name.toLowerCase().includes(needle) ||
+    (product.pclave ?? "").toLowerCase().includes(needle)
+  );
+}
+
+function dedupeProducts(products: Product[]) {
+  return products.filter(
+    (product, index, items) =>
+      items.findIndex((candidate) => candidate.id === product.id) === index,
+  );
+}
+
+/** Descarga una página del CMS y devuelve el payload crudo. */
+async function fetchProductsPage(query: ProductsQuery): Promise<unknown> {
   const url = createProductsUrl(query);
   if (!url) {
     throw new Error("Products endpoint is not configured");
@@ -743,7 +778,102 @@ async function getExternalProducts(
     throw new Error(`Products API responded with HTTP ${response.status}`);
   }
 
-  return normalizeProductsPayload(await response.json(), query);
+  return response.json();
+}
+
+function requireProductItems(payload: unknown): unknown[] {
+  const items = extractProductItems(payload);
+  if (!items) {
+    throw new Error("La respuesta del API de productos no contiene una lista.");
+  }
+
+  return items;
+}
+
+/** Última página reportada por el CMS (o 1 si el payload no trae paginación). */
+function readLastPage(payload: unknown) {
+  return (
+    readNumber(extractMetaRecord(payload), [
+      "lastPage",
+      "last_page",
+      "totalPages",
+      "total_pages",
+    ]) ?? 1
+  );
+}
+
+/**
+ * Búsqueda con filtro local por `name` y `pclave`.
+ *
+ * El CMS pagina con tamaño fijo y solo filtra por nombre, así que para no
+ * perder coincidencias por palabras clave se bajan las páginas del catálogo
+ * (hasta `MAX_SEARCH_PAGES`) **sin** el parámetro `name`, y el filtrado junto
+ * con la paginación se resuelven acá.
+ *
+ * Estas páginas salen sin el término de búsqueda en la URL y traen los mismos
+ * tags de revalidación, así que el Next Data Cache las comparte entre
+ * términos: repetir una búsqueda con los mismos filtros no vuelve a golpear al
+ * CMS.
+ */
+async function getSearchedProducts(
+  query: ProductsQuery,
+): Promise<ProductsListResponse> {
+  const firstPayload = await fetchProductsPage({ ...query, page: 1 });
+  const totalLastPage = readLastPage(firstPayload);
+  const scannedPages = Math.min(totalLastPage, MAX_SEARCH_PAGES);
+
+  const remainingPayloads = await Promise.all(
+    Array.from({ length: scannedPages - 1 }, (_, index) =>
+      fetchProductsPage({ ...query, page: index + 2 }),
+    ),
+  );
+
+  const rawItems = [
+    ...requireProductItems(firstPayload),
+    ...remainingPayloads.flatMap(requireProductItems),
+  ];
+
+  const matched = dedupeProducts(
+    rawItems
+      .map((item) => normalizeProduct(item))
+      .filter((product): product is Product => product !== null),
+  ).filter((product) => matchesSearch(product, query.search));
+
+  if (totalLastPage > MAX_SEARCH_PAGES) {
+    logInfo("products_search_truncated", {
+      searchLength: query.search.length,
+      totalLastPage,
+      scannedPages,
+    });
+  }
+
+  const startIndex = (query.page - 1) * query.limit;
+  const data = matched.slice(startIndex, startIndex + query.limit);
+
+  return {
+    data,
+    meta: {
+      total: matched.length,
+      page: query.page,
+      limit: query.limit,
+      totalPages: Math.max(1, Math.ceil(matched.length / query.limit)),
+      source: "external",
+    },
+  };
+}
+
+async function getExternalProducts(
+  query: ProductsQuery,
+): Promise<ProductsListResponse> {
+  const search = query.search.trim();
+
+  // Con término de búsqueda el filtrado es local (name + pclave); sin término
+  // el CMS resuelve filtros y paginación como siempre, en un solo request.
+  if (search) {
+    return getSearchedProducts({ ...query, search });
+  }
+
+  return normalizeProductsPayload(await fetchProductsPage(query), query);
 }
 
 function extractSuggestedFocuses(payload: unknown): ProductCategoryLink[] {

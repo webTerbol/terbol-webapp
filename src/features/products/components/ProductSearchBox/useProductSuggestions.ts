@@ -1,10 +1,10 @@
 /**
  * @fileoverview useProductSuggestions — datos del dropdown de sugerencias.
  *
- * Consulta `/api/products?search=…` mientras el usuario escribe. Hoy el CMS
- * solo filtra por nombre (manda el término como `name=`), así que las
- * sugerencias coinciden por nombre y no por descripción. Si el CMS habilita más
- * campos, este hook no cambia: el término ya viaja por el mismo parámetro.
+ * Consulta `/api/products?search=…` mientras el usuario escribe. El filtrado lo
+ * resuelve el endpoint: coincide por `name` o por `pclave` (palabras clave), y
+ * como el término ya viaja por el mismo parámetro, este hook no cambia si el
+ * CMS agrega más campos de búsqueda.
  */
 
 "use client";
@@ -19,9 +19,10 @@ import type { ProductsListResponse } from "../../api/types";
  * Caracteres mínimos antes de consultar al API.
  *
  * En 1 a pedido del equipo: el dropdown sugiere desde la primera letra. Tener
- * en cuenta que el CMS filtra por subcadena (`LIKE %texto%`), así que con una
- * sola letra los resultados son poco selectivos — una vocal llega a coincidir
- * con casi todo el catálogo. Quien acote el ruido es el `MAX_SUGGESTIONS`.
+ * en cuenta que el filtrado es por subcadena (`LIKE %texto%`) sobre nombre o
+ * pclave, así que con una sola letra los resultados son poco selectivos — una
+ * vocal llega a coincidir con casi todo el catálogo. Quien acote el ruido es el
+ * `MAX_SUGGESTIONS`.
  */
 export const MIN_SUGGESTIONS_QUERY_LENGTH = 1;
 /** Espera tras la última tecla antes de disparar el fetch (ms). */

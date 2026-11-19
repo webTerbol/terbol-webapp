@@ -51,6 +51,8 @@ export interface Product {
   benefits?: string[];
   /** Etiquetas destacadas (ej. ULTRAPURIFICADO, certificado ifos) */
   tags?: string[];
+  //20261116
+  pclave?: string;
 
   // ── Imágenes ──
   /**

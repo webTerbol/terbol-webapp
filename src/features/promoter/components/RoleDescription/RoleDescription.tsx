@@ -9,7 +9,10 @@ import Image from "next/image";
 import { FeatureCard } from "@/components/ui/FeatureCard";
 import { TrendingUp, Users, ShieldCheck } from "lucide-react";
 import { AnimateOnScroll } from "@/components/ui/AnimateOnScroll";
+import { YouTubeFacade } from "@/components/ui/YouTubeFacade";
+import { cn } from "@/lib/utils";
 import {
+  getVideoEmbedUrl,
   isSvgAsset,
   resolvePromoterAsset,
   sortByOrder,
@@ -74,10 +77,16 @@ export function RoleDescription({ data }: RoleDescriptionProps) {
   const title = header?.title || "¿Qué significa ser asesor de ventas?";
   const subtitle = header?.label || header?.subtitle || "El rol de promotora";
   const legend = header?.legend || header?.description;
-  const imageUrl = resolvePromoterAsset(
-    header?.image ?? header?.image_url,
-    "/images/image20.png",
+  // Sin fallback: si el CMS no manda imagen (y tampoco hay video) la columna 2
+  // se oculta entera en vez de mostrar un placeholder.
+  const imageUrl = resolvePromoterAsset(header?.image ?? header?.image_url, "");
+  const videoUrl = header?.video_url?.trim() ?? "";
+  const embedUrl = getVideoEmbedUrl(
+    videoUrl,
+    header?.embed_url,
+    header?.video_id,
   );
+  const hasMedia = Boolean(videoUrl || imageUrl);
 
   return (
     <section className="wrapper-section">
@@ -96,8 +105,13 @@ export function RoleDescription({ data }: RoleDescriptionProps) {
         <AnimateOnScroll variant="fade" delay={0.2}>
           <div className="w-full bg-primary-soft-gray-light rounded-lg p-3 max-w-6xl mx-auto">
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-stretch">
-              {/* Columna 1: Features */}
-              <div className="flex flex-col justify-center px-4 py-2">
+              {/* Columna 1: Features. Si no hay media, ocupa las dos columnas. */}
+              <div
+                className={cn(
+                  "flex flex-col justify-center px-4 py-2",
+                  !hasMedia && "lg:col-span-2",
+                )}
+              >
                 <div className="flex flex-col gap-6 py-6">
                   {details.map((item, idx) => (
                     <Fragment key={item.id ?? item.title ?? idx}>
@@ -115,23 +129,44 @@ export function RoleDescription({ data }: RoleDescriptionProps) {
                 </div>
               </div>
 
-              {/* Columna 2: Imagen */}
-              <div className="relative min-h-[400px] rounded-md overflow-hidden">
-                <Image
-                  src={imageUrl}
-                  alt={title}
-                  fill
-                  className="object-cover"
-                  sizes="(max-width: 1024px) 100vw, 50vw"
-                />
-                {legend && (
-                  <div className="absolute inset-x-3 bottom-3 rounded-md bg-white/70 p-5 shadow-[0_18px_45px_rgba(0,0,0,0.12)] backdrop-blur-md sm:inset-x-4 sm:bottom-4 sm:p-6">
-                    <p className="text-body-medium text-center text-balance text-gray-700">
-                      {legend}
-                    </p>
-                  </div>
-                )}
-              </div>
+              {/* Columna 2: Video o imagen. Se oculta si el CMS no manda ninguno. */}
+              {hasMedia && (
+                <div className="relative min-h-[400px] rounded-md overflow-hidden">
+                  {videoUrl ? (
+                    embedUrl ? (
+                      <YouTubeFacade
+                        embedUrl={embedUrl}
+                        videoId={header?.video_id ?? undefined}
+                        title={title}
+                      />
+                    ) : (
+                      <video
+                        className="absolute inset-0 h-full w-full object-cover"
+                        src={videoUrl}
+                        controls
+                        playsInline
+                        preload="metadata"
+                      />
+                    )
+                  ) : (
+                    <Image
+                      src={imageUrl}
+                      alt={title}
+                      fill
+                      className="object-cover"
+                      sizes="(max-width: 1024px) 100vw, 50vw"
+                    />
+                  )}
+                  {legend && (
+                    // pointer-events-none: el legend no debe tapar el botón de play.
+                    <div className="pointer-events-none absolute inset-x-3 bottom-3 rounded-md bg-white/70 p-5 shadow-[0_18px_45px_rgba(0,0,0,0.12)] backdrop-blur-md sm:inset-x-4 sm:bottom-4 sm:p-6">
+                      <p className="text-body-medium text-center text-balance text-gray-700">
+                        {legend}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </AnimateOnScroll>

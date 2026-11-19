@@ -110,6 +110,169 @@ test("getProducts envia al CMS solo filtros de tipo de producto y enfoque", asyn
   assert.match(requestedUrl, /focus_ids%5B%5D=3/);
 });
 
+test("getProducts con search filtra por nombre o pclave y no manda name al CMS", async () => {
+  const requestedUrls: string[] = [];
+
+  mock.method(globalThis, "fetch", async (input: unknown) => {
+    requestedUrls.push(String(input));
+
+    return new Response(
+      JSON.stringify({
+        data: {
+          items: [
+            {
+              id: 1,
+              name: "Ibuprofeno 400 mg",
+              pclave: "analgesico antiinflamatorio",
+            },
+            {
+              id: 2,
+              name: "Paracetamol 500 mg",
+              pclave: "antioxidantes bienestar",
+            },
+            { id: 3, name: "Omeprazol 20 mg", pclave: null },
+          ],
+          pagination: { current_page: 1, last_page: 1, per_page: 9, total: 3 },
+        },
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  });
+
+  const byPclave = await getProducts(
+    parseProductsQuery(new URLSearchParams("search=antioxidantes&limit=6")),
+  );
+  const byName = await getProducts(
+    parseProductsQuery(new URLSearchParams("search=ibu&limit=6")),
+  );
+
+  assert.equal(requestedUrls.length, 2);
+  for (const url of requestedUrls) {
+    // El CMS ignora cualquier parametro que no sea `name`, asi que el termino
+    // viaja en la query interna de la app y nunca al backend.
+    assert.doesNotMatch(url, /name=/);
+    assert.match(url, /page=1/);
+  }
+
+  // Coincide por pclave aunque el nombre no traiga el termino.
+  assert.deepEqual(
+    byPclave.data.map((product) => product.id),
+    ["2"],
+  );
+  assert.equal(byPclave.meta.total, 1);
+  assert.equal(byPclave.meta.limit, 6);
+  assert.equal(byPclave.meta.totalPages, 1);
+  assert.equal(byPclave.meta.source, "external");
+
+  // Coincide por nombre.
+  assert.deepEqual(
+    byName.data.map((product) => product.id),
+    ["1"],
+  );
+  assert.equal(byName.meta.total, 1);
+});
+
+test("getProducts con search baja todas las paginas del CMS y pagina localmente", async () => {
+  const requestedPages: number[] = [];
+
+  mock.method(globalThis, "fetch", async (input: unknown) => {
+    const url = new URL(String(input));
+    const page = Number(url.searchParams.get("page"));
+    requestedPages.push(page);
+
+    return new Response(
+      JSON.stringify({
+        data: {
+          items: [
+            {
+              id: page * 2 - 1,
+              name: `Producto ${page * 2 - 1}`,
+              pclave: "keyword busqueda",
+            },
+            {
+              id: page * 2,
+              name: `Producto ${page * 2}`,
+              pclave: "keyword busqueda",
+            },
+          ],
+          pagination: { current_page: page, last_page: 2, per_page: 2, total: 4 },
+        },
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  });
+
+  const result = await getProducts(
+    parseProductsQuery(new URLSearchParams("search=busqueda&page=2&limit=2")),
+  );
+
+  assert.deepEqual([...requestedPages].sort((a, b) => a - b), [1, 2]);
+  assert.deepEqual(
+    result.data.map((product) => product.id),
+    ["3", "4"],
+  );
+  assert.equal(result.meta.total, 4);
+  assert.equal(result.meta.page, 2);
+  assert.equal(result.meta.limit, 2);
+  assert.equal(result.meta.totalPages, 2);
+  assert.equal(result.meta.source, "external");
+});
+
+test("getProducts con search limita el barrido al tope de paginas", async () => {
+  let fetchCount = 0;
+
+  mock.method(globalThis, "fetch", async (input: unknown) => {
+    fetchCount += 1;
+    const page = Number(new URL(String(input)).searchParams.get("page"));
+
+    return new Response(
+      JSON.stringify({
+        data: {
+          items: [
+            { id: page, name: `Producto ${page}`, pclave: "clave unica" },
+          ],
+          pagination: { current_page: page, last_page: 40, per_page: 1, total: 40 },
+        },
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  });
+
+  const result = await getProducts(
+    parseProductsQuery(new URLSearchParams("search=clave&limit=10")),
+  );
+
+  // 10 paginas x 1 producto: el catalogo se escanea hasta el tope y nada mas.
+  assert.equal(fetchCount, 10);
+  assert.equal(result.data.length, 10);
+  assert.equal(result.meta.total, 10);
+  assert.equal(result.meta.totalPages, 1);
+});
+
+test("getProducts sin search hace un solo fetch al CMS", async () => {
+  let fetchCount = 0;
+
+  mock.method(globalThis, "fetch", async () => {
+    fetchCount += 1;
+
+    return new Response(
+      JSON.stringify({
+        data: [],
+        meta: { current_page: 1, last_page: 1, per_page: 9, total: 0 },
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  });
+
+  const result = await getProducts(
+    parseProductsQuery(new URLSearchParams("page=1&limit=9")),
+  );
+
+  assert.equal(fetchCount, 1);
+  assert.equal(result.meta.total, 0);
+  assert.equal(result.meta.source, "external");
+});
+
 test("getProductDetail usa mock local cuando no hay endpoint de detalle externo", async () => {
   mockProductsApiFailure();
 

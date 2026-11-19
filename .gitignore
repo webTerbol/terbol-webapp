@@ -43,3 +43,10 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+#pdfs
+/public/docs/*.pdf
+#debug C#
+launch.json
+#package
+#package-lock.json
