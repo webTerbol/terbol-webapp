@@ -55,7 +55,7 @@ export const ContactForm = () => {
 
       setStatus("success");
       //setFeedback("¡Mensaje enviado! Un asesor se pondrá en contacto contigo.");
-      setFeedback("¡Mensaje enviado! Muy pronto, nos pondremos en contacto contigo.");
+      setFeedback("¡Mensaje enviado! Muy pronto nos pondremos en contacto contigo.");
       formRef.current?.reset();
       phoneRef.current = "";
     } catch {
