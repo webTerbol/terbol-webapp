@@ -69,6 +69,7 @@ const GOOGLE_TAG_CONNECT_SOURCES = [
   "https://*.analytics.google.com",
   "https://googleads.g.doubleclick.net",
   "https://*.g.doubleclick.net",
+  "https://www.google.com",
 ];
 const GOOGLE_TAG_IMG_SOURCES = [
   "https://www.googletagmanager.com",
