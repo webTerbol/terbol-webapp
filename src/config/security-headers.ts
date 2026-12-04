@@ -70,6 +70,9 @@ const GOOGLE_TAG_CONNECT_SOURCES = [
   "https://googleads.g.doubleclick.net",
   "https://*.g.doubleclick.net",
   "https://www.google.com",
+  "https://analytics.google.com",
+  // "https://stats.g.doubleclick.net",
+  // "https://www.googleadservices.com",  
 ];
 const GOOGLE_TAG_IMG_SOURCES = [
   "https://www.googletagmanager.com",
@@ -78,6 +81,9 @@ const GOOGLE_TAG_IMG_SOURCES = [
   "https://googleads.g.doubleclick.net",
   "https://*.g.doubleclick.net",
   "https://www.google.com",
+  "https://analytics.google.com",
+  // "https://stats.g.doubleclick.net",
+  // "https://www.googleadservices.com",
 ];
 const GOOGLE_TAG_FRAME_SOURCES = [
   "https://td.doubleclick.net",
